@@ -145,4 +145,25 @@ export const productRepository = {
     );
     return result.modifiedCount > 0;
   },
+
+  /**
+   * Atomically decrement stock by `quantity` — only succeeds if stock >= quantity.
+   * Uses a { stock: { $gte: quantity } } filter to prevent overselling.
+   * Returns the UPDATED product document, or null if stock was insufficient.
+   */
+  async atomicDecrementStock(
+    id: string | ObjectId,
+    quantity: number
+  ): Promise<Product | null> {
+    const db = await getDb();
+    const objId = typeof id === "string" ? new ObjectId(id) : id;
+    const result = await db
+      .collection<Product>("products")
+      .findOneAndUpdate(
+        { _id: objId, stock: { $gte: quantity } },
+        { $inc: { stock: -quantity }, $set: { updatedAt: new Date() } },
+        { returnDocument: "after" }
+      );
+    return result ?? null;
+  },
 };
