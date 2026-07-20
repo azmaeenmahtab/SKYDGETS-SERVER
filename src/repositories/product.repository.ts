@@ -166,4 +166,18 @@ export const productRepository = {
       );
     return result ?? null;
   },
+
+  async count(filter: { status?: string | string[] } = {}): Promise<number> {
+    const db = await getDb();
+    const query: any = {};
+    if (filter.status) {
+      if (Array.isArray(filter.status)) {
+        query.status = { $in: filter.status };
+      } else {
+        query.status = filter.status;
+      }
+    }
+    return db.collection<Product>("products").countDocuments(query);
+  },
 };
+

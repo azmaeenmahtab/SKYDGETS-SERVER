@@ -27,4 +27,10 @@ export const categoryRepository = {
       .sort({ sortOrder: 1 })
       .toArray();
   },
+
+  async count(): Promise<number> {
+    const db = await getDb();
+    return db.collection<Category>("categories").countDocuments({ isActive: true });
+  },
 };
+
