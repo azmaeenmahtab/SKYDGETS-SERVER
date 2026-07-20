@@ -27,8 +27,8 @@ web_modules/
 .stylelintcache
 
 # TypeScript build output (uncomment if using TypeScript)
-# dist/
-# build/
+dist/
+build/
 
 # Environment variables and secrets (CRITICAL to ignore)
 .env
