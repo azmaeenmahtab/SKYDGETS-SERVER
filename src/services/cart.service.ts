@@ -88,7 +88,7 @@ export const cartService = {
           currentPrice: product.price,
           stock: product.stock,
           condition: product.condition,
-        } satisfies PopulatedCartItem;
+        } as PopulatedCartItem;
       })
     );
 

@@ -61,7 +61,7 @@ export const cartController = {
 
   updateItem: asyncHandler(async (req: Request, res: Response) => {
     const { userId, guestToken } = resolveIdentity(req, res);
-    const { productId } = req.params;
+    const productId = req.params.productId as string;
     const { quantity } = req.body as { quantity: number };
     if (typeof quantity !== "number" || quantity < 0) {
       throw new ApiError(400, "quantity must be a non-negative number");
@@ -77,7 +77,7 @@ export const cartController = {
 
   removeItem: asyncHandler(async (req: Request, res: Response) => {
     const { userId, guestToken } = resolveIdentity(req, res);
-    const { productId } = req.params;
+    const productId = req.params.productId as string;
     const cart = await cartService.removeItem(userId, guestToken, productId);
     res.json(cart);
   }),

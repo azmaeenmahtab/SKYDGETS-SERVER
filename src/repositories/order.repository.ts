@@ -58,7 +58,7 @@ export const orderRepository = {
   ): Promise<Order | null> {
     const db = await getDb();
     const objId = typeof id === "string" ? new ObjectId(id) : id;
-    await db.collection("orders").updateOne(
+    await db.collection<Order>("orders").updateOne(
       { _id: objId },
       {
         $set: { orderStatus: status, updatedAt: new Date() },

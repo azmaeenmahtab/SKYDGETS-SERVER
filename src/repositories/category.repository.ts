@@ -17,5 +17,14 @@ export const categoryRepository = {
     const db = await getDb();
     const objId = typeof id === "string" ? new ObjectId(id) : id;
     return db.collection<Category>("categories").findOne({ _id: objId });
-  }
+  },
+
+  async findLeafCategories(): Promise<Category[]> {
+    const db = await getDb();
+    return db
+      .collection<Category>("categories")
+      .find({ parentId: { $ne: null } })
+      .sort({ sortOrder: 1 })
+      .toArray();
+  },
 };

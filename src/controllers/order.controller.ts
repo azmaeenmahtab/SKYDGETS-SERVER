@@ -54,7 +54,7 @@ export const orderController = {
    * Accessible by owner, admin, or if it's a guest order (identified by orderNumber)
    */
   getByOrderNumber: asyncHandler(async (req: Request, res: Response) => {
-    const { orderNumber } = req.params;
+    const orderNumber = req.params.orderNumber as string;
     const order = await orderService.getOrderByNumber(
       orderNumber,
       req.user?.id,
@@ -67,7 +67,7 @@ export const orderController = {
    * PATCH /orders/:id/status — admin only, updates orderStatus + pushes to statusHistory
    */
   updateStatus: asyncHandler(async (req: Request, res: Response) => {
-    const { id } = req.params;
+    const id = req.params.id as string;
     const { status, note } = req.body as {
       status: string;
       note?: string;
