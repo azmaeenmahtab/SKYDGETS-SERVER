@@ -53,7 +53,7 @@ export const chatController = {
    */
   getMessages: asyncHandler(async (req: Request, res: Response) => {
     const { id } = req.params;
-    const session = await chatRepository.getSession(id);
+    const session = await chatRepository.getSession(id as string);
 
     if (!session) {
       throw new ApiError(404, "Chat session not found");
@@ -70,7 +70,7 @@ export const chatController = {
       throw new ApiError(403, "You do not have access to this session");
     }
 
-    const messages = await chatRepository.getMessages(id);
+    const messages = await chatRepository.getMessages(id as string);
 
     res.json({
       sessionId: id,
@@ -101,7 +101,7 @@ export const chatController = {
     }
 
     // Validate session exists and caller owns it
-    const session = await chatRepository.getSession(id);
+    const session = await chatRepository.getSession(id as string);
     if (!session) {
       throw new ApiError(404, "Chat session not found");
     }
@@ -130,7 +130,7 @@ export const chatController = {
 
     // Hand off to the agent loop — it writes SSE events and calls res.end()
     await chatAgentService.runChatAgent(
-      id,
+      id as string,
       message.trim(),
       requestingUser,
       res
