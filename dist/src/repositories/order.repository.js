@@ -51,5 +51,23 @@ export const orderRepository = {
         });
         return this.findById(objId);
     },
+    async count(filter = {}) {
+        const db = await getDb();
+        const query = {};
+        if (filter.orderStatus) {
+            query.orderStatus = filter.orderStatus;
+        }
+        return db.collection("orders").countDocuments(query);
+    },
+    async findDeliveredOrderByProduct(userId, productId) {
+        const db = await getDb();
+        const uId = typeof userId === "string" ? new ObjectId(userId) : userId;
+        const pId = typeof productId === "string" ? new ObjectId(productId) : productId;
+        return db.collection("orders").findOne({
+            userId: uId,
+            orderStatus: "delivered",
+            "items.productId": pId,
+        });
+    },
 };
 //# sourceMappingURL=order.repository.js.map

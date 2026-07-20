@@ -123,5 +123,18 @@ export const productRepository = {
             .findOneAndUpdate({ _id: objId, stock: { $gte: quantity } }, { $inc: { stock: -quantity }, $set: { updatedAt: new Date() } }, { returnDocument: "after" });
         return result ?? null;
     },
+    async count(filter = {}) {
+        const db = await getDb();
+        const query = {};
+        if (filter.status) {
+            if (Array.isArray(filter.status)) {
+                query.status = { $in: filter.status };
+            }
+            else {
+                query.status = filter.status;
+            }
+        }
+        return db.collection("products").countDocuments(query);
+    },
 };
 //# sourceMappingURL=product.repository.js.map

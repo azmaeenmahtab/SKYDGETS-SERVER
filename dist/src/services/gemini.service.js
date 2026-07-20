@@ -1,12 +1,17 @@
 /**
  * Gemini Service — the ONLY file that imports the Gemini SDK directly.
  *
- * Three methods for the listing assistant pipeline:
+ * Listing assistant methods:
  * 1. analyzeImages  — vision call to detect device/condition/defects
  * 2. classifyCategory — pick best-matching category from provided list
  * 3. generateListingCopy — produce title + description
+ *
+ * Chat assistant methods (added in Prompt 6):
+ * 4. runChatTurn   — sends history + tool definitions, returns text OR tool calls
+ * 5. streamFinalAnswer — streams final answer token-by-token once tools are done
+ * 6. generateFollowUpSuggestions — tiny fast call for 2-3 follow-up question suggestions
  */
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenerativeAI, } from "@google/generative-ai";
 import { env } from "../config/env.js";
 import { ApiError } from "../utils/ApiError.js";
 const genAI = new GoogleGenerativeAI(env.GEMINI_API_KEY);
@@ -203,5 +208,124 @@ Previous response: ${responseText}`,
             }
         }
     },
+    // ────────────────────────────────────────────────────────────────────────────
+    // Chat Assistant Methods (Prompt 6)
+    // ────────────────────────────────────────────────────────────────────────────
+    /**
+     * Run one chat turn. Sends history + the new user message to Gemini with
+     * tool definitions. Returns either:
+     *   { finalText: string } — model produced a final answer (no more tool calls)
+     *   { toolCalls: FunctionCall[] } — model wants to invoke tools
+     */
+    async runChatTurn(history, userMessage, tools) {
+        const model = genAI.getGenerativeModel({
+            model: "gemini-flash-latest",
+            tools,
+            systemInstruction: {
+                role: "system",
+                parts: [
+                    {
+                        text: `You are Skybot, an AI shopping assistant for SKYDGETS — a curated secondhand gadget store based in Bangladesh.
+You help customers find products, check order status, and make recommendations.
+Always be concise, friendly, and helpful. When searching for products, always use the provided tools — do not make up product data.
+Prices are in Bangladeshi Taka (BDT / ৳). If the user mentions a price like "15000 taka" or "৳15000", treat it as 15000 (no unit conversion needed).`,
+                    },
+                ],
+            },
+        });
+        const chat = model.startChat({ history });
+        const result = await retryWithDelay(() => chat.sendMessage(userMessage));
+        const response = result.response;
+        // Check for function calls first
+        const candidate = response.candidates?.[0];
+        const parts = candidate?.content?.parts ?? [];
+        const toolCalls = parts
+            .filter((p) => p.functionCall != null)
+            .map((p) => p.functionCall);
+        if (toolCalls.length > 0) {
+            return { finalText: null, toolCalls };
+        }
+        return { finalText: response.text(), toolCalls: [] };
+    },
+    /**
+     * Stream the final answer token-by-token once no more tool calls are pending.
+     * `history` should include all prior turns + tool results.
+     * Yields text chunks as they arrive from the SDK.
+     */
+    async *streamFinalAnswer(history) {
+        const model = genAI.getGenerativeModel({
+            model: "gemini-flash-latest",
+            systemInstruction: {
+                role: "system",
+                parts: [
+                    {
+                        text: `You are Skybot, an AI shopping assistant for SKYDGETS — a curated secondhand gadget store in Bangladesh.
+Synthesize the tool results you were given and provide a clear, helpful final answer.
+Do not mention tool names or internal details. Respond in a natural, conversational tone.
+Prices are in Bangladeshi Taka (BDT / ৳).`,
+                    },
+                ],
+            },
+        });
+        const result = await retryWithDelay(() => model.generateContentStream({
+            contents: history,
+        }));
+        for await (const chunk of result.stream) {
+            const text = chunk.text();
+            if (text)
+                yield text;
+        }
+    },
+    /**
+     * Tiny fast call: given the conversation so far and the final assistant answer,
+     * return 2-3 short suggested follow-up questions as a string array.
+     * No reasoning needed — this is pure pattern completion.
+     */
+    async generateFollowUpSuggestions(history, finalAnswer) {
+        const model = genAI.getGenerativeModel({ model: "gemini-flash-latest" });
+        const prompt = `Based on this conversation and the assistant's last reply, suggest 2-3 short follow-up questions the user might ask next. Return ONLY a JSON array of strings — no preamble, no markdown fences.
+
+Assistant's last reply:
+${finalAnswer.substring(0, 600)}
+
+Return format: ["question 1", "question 2", "question 3"]`;
+        const result = await retryWithDelay(() => model.generateContent([{ text: prompt }]));
+        const text = result.response.text().trim();
+        try {
+            const cleaned = text.startsWith("```")
+                ? text.replace(/^```(?:json)?\s*\n?/, "").replace(/\n?```\s*$/, "")
+                : text;
+            const arr = JSON.parse(cleaned);
+            if (Array.isArray(arr)) {
+                return arr.filter((s) => typeof s === "string").slice(0, 3);
+            }
+            return [];
+        }
+        catch {
+            return [];
+        }
+    },
 };
+// ── Helper: retry transient Gemini API errors (e.g. 503 / 429) ───────────────
+async function retryWithDelay(fn, retries = 3, delayMs = 1000) {
+    try {
+        return await fn();
+    }
+    catch (err) {
+        const status = err?.status ?? err?.statusCode;
+        const msg = err?.message || "";
+        const isTransient = status === 503 ||
+            status === 429 ||
+            msg.includes("503") ||
+            msg.includes("429") ||
+            msg.includes("Service Unavailable") ||
+            msg.includes("Too Many Requests");
+        if (retries > 0 && isTransient) {
+            console.warn(`[GeminiService] Transient error caught (${status || "503/429"}). Retrying in ${delayMs}ms... (Remaining retries: ${retries})`);
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
+            return retryWithDelay(fn, retries - 1, delayMs * 2);
+        }
+        throw err;
+    }
+}
 //# sourceMappingURL=gemini.service.js.map

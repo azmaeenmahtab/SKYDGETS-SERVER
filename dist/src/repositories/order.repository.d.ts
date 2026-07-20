@@ -11,5 +11,9 @@ export declare const orderRepository: {
      * Never overwrites the statusHistory array — appends only.
      */
     updateStatus(id: string | ObjectId, status: Order["orderStatus"], statusEvent: StatusEvent): Promise<Order | null>;
+    count(filter?: {
+        orderStatus?: Order["orderStatus"];
+    }): Promise<number>;
+    findDeliveredOrderByProduct(userId: string | ObjectId, productId: string | ObjectId): Promise<Order | null>;
 };
 //# sourceMappingURL=order.repository.d.ts.map

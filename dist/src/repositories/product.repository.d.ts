@@ -29,5 +29,8 @@ export declare const productRepository: {
      * Returns the UPDATED product document, or null if stock was insufficient.
      */
     atomicDecrementStock(id: string | ObjectId, quantity: number): Promise<Product | null>;
+    count(filter?: {
+        status?: string | string[];
+    }): Promise<number>;
 };
 //# sourceMappingURL=product.repository.d.ts.map

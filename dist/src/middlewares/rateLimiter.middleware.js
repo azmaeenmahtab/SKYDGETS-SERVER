@@ -1,4 +1,4 @@
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 /**
  * Strict limiter for AI routes only (chat + ai-listing).
  * Gemini calls cost quota — 15 req/min per IP prevents runaway loops.

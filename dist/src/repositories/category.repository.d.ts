@@ -5,5 +5,6 @@ export declare const categoryRepository: {
     findBySlug(slug: string): Promise<Category | null>;
     findById(id: string | ObjectId): Promise<Category | null>;
     findLeafCategories(): Promise<Category[]>;
+    count(): Promise<number>;
 };
 //# sourceMappingURL=category.repository.d.ts.map

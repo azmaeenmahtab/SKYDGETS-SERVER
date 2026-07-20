@@ -22,5 +22,9 @@ export const categoryRepository = {
             .sort({ sortOrder: 1 })
             .toArray();
     },
+    async count() {
+        const db = await getDb();
+        return db.collection("categories").countDocuments({ isActive: true });
+    },
 };
 //# sourceMappingURL=category.repository.js.map
