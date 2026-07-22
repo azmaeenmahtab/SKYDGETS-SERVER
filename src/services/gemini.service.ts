@@ -16,6 +16,7 @@ import {
   type Content,
   type Tool,
   type FunctionCall,
+  type Part,
 } from "@google/generative-ai";
 import { env } from "../config/env.js";
 import { ApiError } from "../utils/ApiError.js";
@@ -289,16 +290,31 @@ Previous response: ${responseText}`,
   // ────────────────────────────────────────────────────────────────────────────
 
   /**
-   * Run one chat turn. Sends history + the new user message to Gemini with
-   * tool definitions. Returns either:
+   * Run one chat turn. Takes the FULL conversation as a `contents` array
+   * (all prior turns + the new user message, or + tool call/response turns
+   * on subsequent loop iterations) and sends it to Gemini with tool definitions.
+   *
+   * IMPORTANT: this uses the stateless `model.generateContent()` method, NOT
+   * `model.startChat()`/`ChatSession`. ChatSession runs its own client-side
+   * `validateChatHistory` check that rejects `functionResponse` parts in
+   * history even when the role is exactly what the live API expects — this
+   * is a client-library restriction, not a real API restriction. Using
+   * `generateContent` directly with a manually-built `contents` array avoids
+   * that check entirely and gives us full, predictable control over the
+   * conversation shape across tool-calling loop iterations.
+   *
+   * Returns either:
    *   { finalText: string } — model produced a final answer (no more tool calls)
    *   { toolCalls: FunctionCall[] } — model wants to invoke tools
    */
   async runChatTurn(
-    history: Content[],
-    userMessage: string,
+    contents: Content[],
     tools: Tool[]
-  ): Promise<{ finalText: string | null; toolCalls: FunctionCall[] }> {
+  ): Promise<{
+    finalText: string | null;
+    toolCalls: FunctionCall[];
+    rawModelParts: Part[];
+  }> {
     const model = genAI.getGenerativeModel({
       model: "gemini-flash-latest",
       tools,
@@ -309,14 +325,15 @@ Previous response: ${responseText}`,
             text: `You are Skybot, an AI shopping assistant for SKYDGETS — a curated secondhand gadget store based in Bangladesh.
 You help customers find products, check order status, and make recommendations.
 Always be concise, friendly, and helpful. When searching for products, always use the provided tools — do not make up product data.
-Prices are in Bangladeshi Taka (BDT / ৳). If the user mentions a price like "15000 taka" or "৳15000", treat it as 15000 (no unit conversion needed).`,
+Prices are in Bangladeshi Taka (BDT / ৳). If the user mentions a price like "15000 taka" or "৳15000", treat it as 15000 (no unit conversion needed).
+
+IMPORTANT: If a tool call returns results — even a small number, or zero — use that outcome to answer immediately. Do NOT call the same or a similar tool again with slightly different parameters hoping for a better result. If a search comes back empty, tell the user honestly that nothing matched and suggest they broaden their own criteria — do not silently retry multiple variations yourself. You get very limited tool calls per conversation turn, so make each one count.`,
           },
         ],
       },
     });
 
-    const chat = model.startChat({ history });
-    const result = await retryWithDelay(() => chat.sendMessage(userMessage));
+    const result = await retryWithDelay(() => model.generateContent({ contents }));
     const response = result.response;
 
     // Check for function calls first
@@ -328,10 +345,17 @@ Prices are in Bangladeshi Taka (BDT / ৳). If the user mentions a price like "1
       .map((p) => p.functionCall as FunctionCall);
 
     if (toolCalls.length > 0) {
-      return { finalText: null, toolCalls };
+      // Return the RAW parts array as-is (not reconstructed) — this is what
+      // preserves `thoughtSignature`. Gemini 3-class "thinking" models attach
+      // an encrypted thoughtSignature to functionCall parts, and it MUST be
+      // echoed back exactly as received in the next turn's history, or the
+      // API rejects the request with a 400. Reconstructing a new
+      // { functionCall: { name, args } } object (as this used to do) silently
+      // drops that field.
+      return { finalText: null, toolCalls, rawModelParts: parts };
     }
 
-    return { finalText: response.text(), toolCalls: [] };
+    return { finalText: response.text(), toolCalls: [], rawModelParts: parts };
   },
 
   /**
@@ -434,4 +458,3 @@ async function retryWithDelay<T>(
     throw err;
   }
 }
-

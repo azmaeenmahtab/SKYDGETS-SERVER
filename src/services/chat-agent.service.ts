@@ -265,18 +265,20 @@ export const chatAgentService = {
       const dbMessages = await chatRepository.getMessages(sessionId);
       const geminiHistory: Content[] = dbMessagesToContent(dbMessages);
 
-      // 2. Start activeHistory with the user message appended (for final streaming context)
-      let activeHistory: Content[] = [
+      // 2. Build ONE running `contents` array — prior history + the new user
+      // turn. This single array is what gets sent to Gemini on every turn via
+      // the stateless generateContent call in gemini.service.ts, and grows by
+      // exactly two entries (model tool-call turn, user function-response turn)
+      // each time the loop below executes a round of tools. There's no separate
+      // "history" vs. "message" concept anymore — that split is what caused
+      // both the role error and the empty-string re-call issue.
+      let contents: Content[] = [
         ...geminiHistory,
         { role: "user", parts: [{ text: userMessage }] },
       ];
 
-      // 3. First turn: send history + new user message
-      let turnResult = await geminiService.runChatTurn(
-        geminiHistory,
-        userMessage,
-        CHAT_TOOLS
-      );
+      // 3. First turn
+      let turnResult = await geminiService.runChatTurn(contents, CHAT_TOOLS);
 
       // 4. While the model wants to call tools, execute them and feed results back
       let loopCount = 0;
@@ -303,48 +305,75 @@ export const chatAgentService = {
           },
         }));
 
-        // Append model's tool calls (model role) and our function responses (function role) to active history
-        activeHistory = [
-          ...activeHistory,
-          {
-            role: "model",
-            parts: turnResult.toolCalls.map((c: FunctionCall) => ({
-              functionCall: { name: c.name, args: c.args },
-            })),
-          },
-          {
-            role: "function",
-            parts: functionResponseParts,
-          },
-        ];
+        // Append the model's tool-call turn and the function-response turn to
+        // the running contents array. role: "user" is correct here per the
+        // live Gemini API (role: "function" is rejected) — the earlier SDK
+        // validation error was caused by going through ChatSession/startChat,
+        // which we no longer use, so this is now safe.
+        // Use the model's ORIGINAL response parts verbatim — do not
+        // reconstruct a new { functionCall: { name, args } } object. Gemini's
+        // thinking models attach a `thoughtSignature` to functionCall parts
+        // that must be echoed back byte-for-byte in the next turn, or the API
+        // rejects the request with a 400 ("missing thought_signature"). Since
+        // `rawModelParts` already IS the exact parts array the model
+        // returned, this preserves that field automatically without us
+        // needing to know its shape.
+        const modelToolCallContent: Content = {
+          role: "model",
+          parts: turnResult.rawModelParts,
+        };
+        const functionResponseContent: Content = {
+          role: "user",
+          parts: functionResponseParts,
+        };
 
-        // Feed results back to the model for the next turn.
-        // We pass the full activeHistory and an empty userMessage string since the entire conversation history is in activeHistory.
-        turnResult = await geminiService.runChatTurn(
-          activeHistory,
-          "",
-          CHAT_TOOLS
-        );
+        contents = [...contents, modelToolCallContent, functionResponseContent];
 
-        // If the model returned empty finalText after an empty message, break out
+        // Feed the updated contents array back for the next turn — no more
+        // empty-string message, since generateContent takes the full array.
+        turnResult = await geminiService.runChatTurn(contents, CHAT_TOOLS);
+
         if (!turnResult.finalText && turnResult.toolCalls.length === 0) break;
       }
 
       // 5. We now have the final text — stream it token by token
       let finalText = "";
 
-      if (turnResult.finalText) {
+      // Safety case: the loop above can exit via the loopCount cap while
+      // `turnResult` still has PENDING, unexecuted tool calls (e.g. the model
+      // kept wanting to search again and we hit the 5-round limit before it
+      // settled). In that case `contents` does NOT include this last request,
+      // and blindly calling streamFinalAnswer on stale/incomplete contents
+      // risks producing nothing at all. Handle this explicitly with an honest
+      // message instead of silently falling through.
+      if (turnResult.toolCalls.length > 0) {
+        finalText =
+          "I wasn't able to settle on an answer for that after a few tries — could you try rephrasing your question, or asking something more specific (like a category or price range)?";
+        for (const char of finalText) {
+          writeSSEEvent(res, "token", { text: char });
+        }
+      } else if (turnResult.finalText) {
         // Model gave us the final text directly
         for (const char of turnResult.finalText) {
           finalText += char;
           writeSSEEvent(res, "token", { text: char });
         }
       } else {
-        // Use streamFinalAnswer to stream from the final activeHistory state (which includes tool interactions)
-        for await (const chunk of geminiService.streamFinalAnswer(activeHistory)) {
+        // Use streamFinalAnswer to stream from the final contents state (which includes tool interactions)
+        for await (const chunk of geminiService.streamFinalAnswer(contents)) {
           finalText += chunk;
           writeSSEEvent(res, "token", { text: chunk });
         }
+      }
+
+      // Final safety net: if every branch above still somehow produced an
+      // empty string (e.g. streamFinalAnswer's stream yielded zero chunks),
+      // never let a truly blank message reach the user — write a fallback
+      // token so the chat bubble is never silently empty.
+      if (!finalText) {
+        finalText =
+          "Sorry, I didn't get a response that time. Could you try asking again?";
+        writeSSEEvent(res, "token", { text: finalText });
       }
 
       // 6. Save user message and assistant response to DB
