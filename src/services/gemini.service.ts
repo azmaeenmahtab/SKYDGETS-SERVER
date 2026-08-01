@@ -70,7 +70,7 @@ export const geminiService = {
   ): Promise<VisionResult> {
     const model = genAI.getGenerativeModel({ model: "gemini-flash-latest" });
 
-    const prompt = `You are a gadget condition-assessment expert. Analyze the provided images of a used electronic device.
+    const prompt = `You are a product quality inspector for an imported gadgets store. Analyze the provided images of an electronic device to verify its identity and confirm it is in good, sellable condition.
 
 Return ONLY a valid JSON object (no markdown fences, no preamble, no extra text) with exactly these fields:
 {
@@ -78,16 +78,17 @@ Return ONLY a valid JSON object (no markdown fences, no preamble, no extra text)
   "detectedBrand": "<brand name, or 'unknown' if not identifiable>",
   "detectedModel": "<model name/number, or 'unknown' if not identifiable>",
   "detectedConditionGrade": "<one of: new, like_new, good, fair, for_parts>",
-  "detectedDefects": ["<list of visible defects, empty array if none>"]
+  "detectedDefects": ["<list any visible damage or defects; use empty array if none found>"]
 }
 
 ${notes ? `Seller notes: "${notes}"` : "No seller notes provided."}
 
 Guidelines:
 - detectedConditionGrade MUST be exactly one of: new, like_new, good, fair, for_parts
-- Be honest about condition — do not upgrade the grade
-- detectedDefects should list specific visible issues (scratches, dents, screen damage, etc.)
-- If the device looks pristine with no visible wear, use "new" or "like_new"
+- For imported new stock, expect "new" in most cases unless there is clear visible damage
+- Treat this as a quality confirmation step: the goal is to confirm the item shows no visible damage or defects
+- detectedDefects should only list real, observable issues — use an empty array if the item looks undamaged
+- If the device appears pristine and unused, use "new"
 - Use seller notes as hints but trust the images more`;
 
     // Build image parts from URLs
@@ -239,7 +240,7 @@ Previous response: ${responseText}`,
       for_parts: "For Parts",
     };
 
-    const prompt = `You are an e-commerce copywriter for a secondhand gadget store.
+    const prompt = `You are an e-commerce copywriter for a store that sells genuine, quality-checked gadgets imported from abroad.
 
 Write a product listing for:
 - Device: ${detectedInfo.detectedDevice}
@@ -247,19 +248,21 @@ Write a product listing for:
 - Model: ${detectedInfo.detectedModel}
 - Condition: ${conditionLabels[detectedInfo.detectedConditionGrade] || detectedInfo.detectedConditionGrade}
 - Category: ${categoryInfo.name}
-- Visible defects: ${detectedInfo.detectedDefects.length > 0 ? detectedInfo.detectedDefects.join(", ") : "None visible"}
+- Quality check notes: ${detectedInfo.detectedDefects.length > 0 ? detectedInfo.detectedDefects.join(", ") : "No visible defects — item passed quality check"}
 
 Return ONLY a valid JSON object (no markdown fences, no preamble):
 {
-  "suggestedTitle": "<concise title that includes brand, model, and condition — max 120 chars>",
-  "suggestedDescription": "<2-4 sentences. Be honest about any visible defects. Do NOT oversell the condition. Mention key specs if known.>"
+  "suggestedTitle": "<concise title that includes brand and model — max 120 chars>",
+  "suggestedDescription": "<2-4 sentences focused on key specs, features, and authenticity. Mention if quality check confirmed no defects. Only mention defects if they actually exist.>"
 }
 
 Guidelines:
-- Title format example: "Apple iPhone 12 64GB — Good Condition"
-- Description must honestly mention defects if any exist
+- Title format example: "Apple iPhone 12 64GB — Genuine Import"
+- Lead with specs and features — storage, display, chipset, key capabilities
+- The description should read like a straightforward product listing, not a condition report
+- Only mention defects if detectedDefects is non-empty; otherwise confirm the quality check was clean
 - Do not use excessive marketing language or superlatives
-- Keep it factual and helpful for buyers`;
+- Keep it factual, accurate, and helpful for buyers`;
 
     const result = await model.generateContent([{ text: prompt }]);
     const responseText = result.response.text();
@@ -322,7 +325,7 @@ Previous response: ${responseText}`,
         role: "system",
         parts: [
           {
-            text: `You are Skybot, an AI shopping assistant for SKYDGETS — a curated secondhand gadget store based in Bangladesh.
+            text: `You are Skybot, an AI shopping assistant for SKYDGETS — a store for genuine, quality-checked gadgets imported from abroad, based in Bangladesh.
 You help customers find products, check order status, and make recommendations.
 Always be concise, friendly, and helpful. When searching for products, always use the provided tools — do not make up product data.
 Prices are in Bangladeshi Taka (BDT / ৳). If the user mentions a price like "15000 taka" or "৳15000", treat it as 15000 (no unit conversion needed).
@@ -372,7 +375,7 @@ IMPORTANT: If a tool call returns results — even a small number, or zero — u
         role: "system",
         parts: [
           {
-            text: `You are Skybot, an AI shopping assistant for SKYDGETS — a curated secondhand gadget store in Bangladesh.
+            text: `You are Skybot, an AI shopping assistant for SKYDGETS — a store for genuine, quality-checked gadgets imported from abroad, based in Bangladesh.
 Synthesize the tool results you were given and provide a clear, helpful final answer.
 Do not mention tool names or internal details. Respond in a natural, conversational tone.
 Prices are in Bangladeshi Taka (BDT / ৳).`,

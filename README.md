@@ -1,6 +1,6 @@
 # SKYDGETS — API
 
-The backend/API for **SKYDGETS**, a gadget resale marketplace with two agentic AI features at its core: an AI-powered listing pipeline and a tool-calling shopping assistant.
+The backend/API for **SKYDGETS**, a marketplace for genuine, quality-checked gadgets imported from abroad, with two agentic AI features at its core: an AI-powered listing pipeline and a tool-calling shopping assistant.
 
 Built as a layered Express + TypeScript service on top of MongoDB (native driver, no ODM), designed for a single-seller storefront with room to grow.
 
@@ -14,10 +14,10 @@ Both features here are **multi-step agent pipelines**, not single prompt-complet
 
 ### 🧠 AI Smart Listing Assistant
 `POST /api/v1/ai-listing/drafts` runs a 5-step pipeline:
-1. **Vision analysis** (Gemini multimodal) — identifies the device, condition, and defects from uploaded photos
+1. **Vision analysis** (Gemini multimodal) — identifies the device and confirms it shows no visible defects as a pre-shipment quality check step
 2. **Category classification** — matches the item to one of the store's real seeded categories and pre-fills category-specific attributes
-3. **Copy generation** — writes a title and description grounded in what was actually detected
-4. **Price suggestion** — queries this database for comparable listings in the same category/condition and proposes a price range (or honestly reports "not enough data" rather than guessing)
+3. **Copy generation** — writes a title and description focused on specs, features, and authenticity, grounded in what was actually detected
+4. **Price suggestion** — queries this database for comparable listings in the same category and proposes a price range (or honestly reports "not enough data" rather than guessing)
 5. **Human review** — every field is editable before an admin approves it into a real product, reusing the exact same product-creation logic a manual listing would use
 
 ### 💬 AI Chat Assistant
